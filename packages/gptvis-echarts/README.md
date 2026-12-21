@@ -158,6 +158,7 @@ vis.getZoom();
 - 模型碰不到任意 `option`，也就执行不了它写出来的脚本。颜色只接受颜色字面量。
 - 思维导图默认从中心向两侧展开。网络图可以指定 `force`、`circular`、`grid`、`radial`、`concentric`，`dagre` 会排成从左到右的层次。
 - 水波图支持 `circle`、`rect`、`triangle`、`pin`。词云按字号做螺旋避让。摘要支持 GPT-Vis 那组语义实体；带数字 `detail` 的实体旁边会画一条小折线。
+- 等级、档位这类有序分类数据应该用 `axisYCategories`（横向 `bar` 用 `axisXCategories`）声明从低到高的刻度，`value` 写等级原文，不要换算成数字。列表和一行逗号分隔都可以。不声明时，折线、面积、柱状和条形图仍只接受数值。
 
 图表字段和选图规则在 `skills/chart-visualization/SKILL.md`。
 

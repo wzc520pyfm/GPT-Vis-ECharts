@@ -53,7 +53,7 @@ textarea {
 }
 
 .stage-pane { padding: 14px; display: flex; flex-direction: column; min-height: 640px; }
-.stage-meta { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--muted); font-size: 13px; }
+.stage-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 28px; color: var(--muted); font-size: 13px; }
 .stage-meta p { margin: 0; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
 .dot.ready { background: var(--accent); }
