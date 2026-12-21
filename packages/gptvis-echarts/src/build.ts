@@ -16,6 +16,7 @@ import {
   type Row,
 } from './markup.js';
 import { ordinalCategories, readConfig } from './parser.js';
+import { escapeHtml } from './text.js';
 import { resolveTheme, safeColor, safePalette, type ResolvedThemeTokens, type VisualizationTheme } from './theme.js';
 import { DEFAULT_FONT_FAMILY, DEFAULT_TITLE_FONT_SIZE, topForTitle } from './titleLayout.js';
 
@@ -269,23 +270,31 @@ function resolveGrade(item: Record<string, unknown>, scale: string[], horizontal
   return label;
 }
 
+function matchGrade(value: unknown, scale: string[]): string {
+  const label = text(value).trim();
+  if (!label || scale.includes(label)) return label;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return label;
+  const matches = scale.filter((tick) => Number(tick) === value);
+  return matches.length === 1 ? matches[0] : label;
+}
+
 function ordinalTooltip(scale: string[], horizontal: boolean) {
   return (params: unknown): string => {
     const items = (Array.isArray(params) ? params : [params]) as Record<string, unknown>[];
-    const header = text(items[0]?.axisValueLabel ?? items[0]?.axisValue ?? items[0]?.name);
+    const header = escapeHtml(text(items[0]?.axisValueLabel ?? items[0]?.axisValue ?? items[0]?.name));
     const lines = items.flatMap((item) => {
       const grade = resolveGrade(item, scale, horizontal);
       if (!grade) return [];
       const name = text(item.seriesName);
       const marker = typeof item.marker === 'string' ? item.marker : '';
-      const body = !name || name === '数值' ? grade : `${name} ${grade}`;
+      const body = !name || name === '数值' ? escapeHtml(grade) : `${escapeHtml(name)} ${escapeHtml(grade)}`;
       return [`${marker}${body}`];
     });
     return [header, ...lines].filter(Boolean).join('<br/>');
   };
 }
 
-function ordinalGrouped(rows: Row[], xKey: string, allowGroup: boolean) {
+function ordinalGrouped(rows: Row[], xKey: string, allowGroup: boolean, scale: string[]) {
   const categories: string[] = [];
   for (const row of rows) {
     const category = text(row[xKey]);
@@ -301,8 +310,8 @@ function ordinalGrouped(rows: Row[], xKey: string, allowGroup: boolean) {
   const series = names.map((group) => ({
     name: group || '数值',
     data: categories.map((category) => {
-      const found = rows.find((row) => text(row[xKey]) === category && text(row.group ?? '') === group);
-      return found ? text(found.value).trim() : null;
+      const found = rows.find((row) => text(row[xKey]) === category && (!allowGroup || text(row.group ?? '') === group));
+      return found ? matchGrade(found.value, scale) : null;
     }),
   }));
   return { categories, series, grouped: groups.length > 0 };
@@ -380,14 +389,14 @@ function ordinalCartesian(
   const seen = new Set(scale);
   const unknown: string[] = [];
   for (const row of rows) {
-    const label = text(row.value).trim();
+    const label = matchGrade(row.value, scale);
     if (!label || seen.has(label)) continue;
     seen.add(label);
     scale.push(label);
     unknown.push(label);
   }
 
-  const split = ordinalGrouped(rows, xKey, config.group !== false);
+  const split = ordinalGrouped(rows, xKey, config.group !== false, scale);
   const warnings: string[] = [];
   const field = horizontal ? 'axisXCategories' : 'axisYCategories';
   if (unknown.length) {
@@ -443,6 +452,7 @@ function ordinalCartesian(
     ...base(config, theme, colors, split.grouped || series.length > 1),
     tooltip: {
       trigger: 'axis',
+      axisPointer: { axis: horizontal ? 'y' : 'x' },
       backgroundColor: theme.tooltipBg,
       borderWidth: 0,
       textStyle: { color: theme.tooltipText },

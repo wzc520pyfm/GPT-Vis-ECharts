@@ -328,6 +328,68 @@ data
     expect((commas.option.xAxis as { data: string[] }).data).toEqual(['未达预期', '符合预期', '超越预期']);
   });
 
+  it('escapes grade text before putting it in the tooltip html', () => {
+    const view = chartOf({
+      type: 'line',
+      axisYCategories: ['B', '<img src=x onerror=alert(1)>'],
+      data: [{ time: '<b>2020</b>', value: '<img src=x onerror=alert(1)>' }],
+    });
+    const tooltip = view.option.tooltip as { formatter: (params: unknown) => string };
+    const tip = tooltip.formatter([
+      {
+        axisValue: '<b>2020</b>',
+        seriesName: '<i>甲</i>',
+        data: '<img src=x onerror=alert(1)>',
+        marker: '<span class="marker"></span>',
+      },
+    ]);
+    expect(tip).toContain('<span class="marker"></span>');
+    expect(tip).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(tip).toContain('&lt;b&gt;2020&lt;/b&gt;');
+    expect(tip).toContain('&lt;i&gt;甲&lt;/i&gt;');
+    expect(tip).not.toContain('<img');
+    expect(tip).not.toContain('<b>');
+    expect(tip).not.toContain('<i>');
+  });
+
+  it('plots grouped rows when group is turned off', () => {
+    const view = chartOf({
+      type: 'line',
+      group: false,
+      axisYCategories: ['B', 'S'],
+      data: [{ time: '2020', value: 'S', group: 'East' }],
+    });
+    expect((view.option.series as { data: unknown[] }[])[0].data).toEqual(['S']);
+  });
+
+  it('tracks the row axis in horizontal bar tooltips', () => {
+    const view = chartOf({
+      type: 'bar',
+      axisXCategories: ['未达预期', '符合预期', '超越预期'],
+      data: [{ category: '张三', value: '超越预期' }],
+    });
+    expect((view.option.tooltip as { axisPointer?: { axis?: string } }).axisPointer?.axis).toBe('y');
+
+    const line = chartOf({
+      type: 'line',
+      axisYCategories: ['B', 'S'],
+      data: [{ time: '2020', value: 'S' }],
+    });
+    expect((line.option.tooltip as { axisPointer?: { axis?: string } }).axisPointer?.axis).toBe('x');
+  });
+
+  it('matches a numeric comma tick with the parsed data value', () => {
+    const view = chartOf(`vis line
+axisYCategories 1.0, 2.0
+data
+  - time 2020
+    value 1.0
+`);
+    expect((view.option.yAxis as { data: string[] }).data).toEqual(['1.0', '2.0']);
+    expect((view.option.series as { data: string[] }[])[0].data).toEqual(['1.0']);
+    expect(view.warnings ?? []).toEqual([]);
+  });
+
   it('supports area and column grade axes', () => {
     const area = chartOf({
       type: 'area',
