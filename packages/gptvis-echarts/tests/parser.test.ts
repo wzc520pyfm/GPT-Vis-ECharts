@@ -166,6 +166,30 @@ data
     }
   });
 
+  it('parses ordinal axis categories from a list and a comma line', () => {
+    const listed = parse(`vis line
+axisYCategories
+  - D-
+  - "未达预期"
+  - S+
+data
+  - time 2019年末
+    value B
+`);
+    expect(listed.axisYCategories).toEqual(['D-', '未达预期', 'S+']);
+
+    const commas = parse(`vis bar
+axisXCategories 未达预期, 符合预期, 超越预期
+data
+  - category 张三
+    value 符合预期
+`);
+    expect(commas.axisXCategories).toEqual(['未达预期', '符合预期', '超越预期']);
+
+    const colon = parse('vis line\naxisYCategories: D-,D,S+\ndata\n  - time 2019\n    value B\n');
+    expect(colon.axisYCategories).toEqual(['D-', 'D', 'S+']);
+  });
+
   it('reads json, fenced vis, and plain summary text', () => {
     expect(isVisSyntax('  vis bar')).toBe(true);
     expect(readConfig({ type: 'line', data: [] }).type).toBe('line');

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `line`、`area`、`column` 可用 `axisYCategories`，横向 `bar` 可用 `axisXCategories`，把取值轴画成从低到高的有序分类。`value` 使用等级原文。不在刻度表里的值追加到顶端并给出 warning；等级轴上的 `stack` 会被忽略。
+
 ## 0.3.2
 
 - 容器尺寸变化时只调用 ECharts `resize()`；流程图、默认思维导图，以及非 force/circular 布局的关系图，在尺寸稳定后再 debounce 一次 `buildView` 重建，避免拖拽过程中频繁完整 `setOption`。

@@ -22,6 +22,8 @@ export interface GPTVisOptions {
 export interface RenderStatus {
   state: 'pending' | 'ready' | 'unsupported' | 'error';
   message: string;
+  /** Present only when a chart rendered with recoverable issues, such as an unknown grade. */
+  warnings?: string[];
 }
 
 export class GPTVis {
@@ -100,7 +102,11 @@ export class GPTVis {
       this.chart.setOption(view.option, { notMerge: true, lazyUpdate: false });
       this.relayout();
       if (this.zoom !== 1) this.applyZoom();
-      this.options.onStatus?.({ state: 'ready', message: view.message });
+      this.options.onStatus?.({
+        state: 'ready',
+        message: view.message,
+        ...(view.warnings?.length ? { warnings: view.warnings } : {}),
+      });
       return;
     }
 

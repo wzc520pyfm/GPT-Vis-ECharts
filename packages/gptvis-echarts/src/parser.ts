@@ -12,8 +12,9 @@ export interface ParsedConfig {
   [key: string]: unknown;
 }
 
-const ARRAY_SECTIONS = new Set(['data', 'categories', 'series', 'children', 'nodes', 'edges']);
+const ARRAY_SECTIONS = new Set(['data', 'categories', 'series', 'children', 'nodes', 'edges', 'axisYCategories', 'axisXCategories']);
 const OBJECT_SECTIONS = new Set(['style']);
+const ORDINAL_FIELDS = new Set(['axisYCategories', 'axisXCategories']);
 
 export function isVisSyntax(input: unknown): input is string {
   return typeof input === 'string' && input.trim().startsWith('vis ');
@@ -46,7 +47,9 @@ export function parse(syntax: string, options: ParseOptions = {}): ParsedConfig 
     if (line.indent === 0 && isSectionName(line.text)) {
       if (ARRAY_SECTIONS.has(line.text)) {
         const parsed = readArrayLike(lines, index);
-        if (parsed.value !== undefined) result[line.text] = parsed.value;
+        if (parsed.value !== undefined) {
+          result[line.text] = ORDINAL_FIELDS.has(line.text) ? ordinalCategories(parsed.value) : parsed.value;
+        }
         index = parsed.next;
         continue;
       }
@@ -58,7 +61,10 @@ export function parse(syntax: string, options: ParseOptions = {}): ParsedConfig 
 
     if (line.indent === 0) {
       const pair = parseKeyValue(line.text);
-      if (pair) result[pair.key] = parseValue(pair.value);
+      if (pair) {
+        const value = parseValue(pair.value);
+        result[pair.key] = ORDINAL_FIELDS.has(pair.key) ? ordinalCategories(value) : value;
+      }
     }
     index += 1;
   }
@@ -138,6 +144,32 @@ function isBullet(text: string): boolean {
 
 function bulletBody(text: string): string {
   return text.replace(/^-\s*/, '');
+}
+
+/** Grade scales arrive as a dash list or one comma-separated line. */
+export function ordinalCategories(value: unknown): string[] {
+  const items = Array.isArray(value) ? value : [value];
+  const labels: string[] = [];
+  for (const item of items) {
+    if (item == null || item === '') continue;
+    if (typeof item === 'number' && Number.isFinite(item)) {
+      labels.push(String(item));
+      continue;
+    }
+    const raw = String(item).trim();
+    if (!raw) continue;
+    const parts = Array.isArray(value) ? [raw] : raw.split(/[,，]/);
+    for (const part of parts) {
+      const label = unquote(part.trim());
+      if (label) labels.push(label);
+    }
+  }
+  return labels;
+}
+
+function unquote(value: string): string {
+  if (isQuoted(value)) return value.slice(1, -1).trim();
+  return value;
 }
 
 function isQuoted(value: string): boolean {

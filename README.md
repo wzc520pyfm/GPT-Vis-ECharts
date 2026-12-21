@@ -29,3 +29,5 @@ npm run build
 `npm run dev` 先编译库，再打开 http://127.0.0.1:4317 。线上演示：https://gptvis-echarts.netlify.app 。
 
 `npm run build` 把库打到 `packages/gptvis-echarts/dist/`，把演示打到 `playground/dist/`。
+
+等级、档位这类有序分类不要换成数字。`line`、`area`、`column` 用 `axisYCategories`，横向 `bar` 用 `axisXCategories`，`value` 写等级原文。写法见 [packages/gptvis-echarts/skills/chart-visualization/SKILL.md](packages/gptvis-echarts/skills/chart-visualization/SKILL.md)。
