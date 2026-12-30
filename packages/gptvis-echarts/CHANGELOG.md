@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3
 
 - `line`、`area`、`column` 可用 `axisYCategories`，横向 `bar` 可用 `axisXCategories`，把取值轴画成从低到高的有序分类。`value` 使用等级原文。不在刻度表里的值追加到顶端并给出 warning；等级轴上的 `stack` 会被忽略。
 
