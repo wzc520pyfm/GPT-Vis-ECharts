@@ -25,6 +25,25 @@ data
     group 华东
 ```
 
+有序等级不要换成序号。纵轴从低到高写出全部刻度：
+
+```vis
+vis line
+title 年度绩效
+axisYTitle 等级
+axisYCategories
+  - B
+  - A-
+  - S
+data
+  - time 2019年末
+    value B
+  - time 2020年末
+    value S
+```
+
+同一组刻度也可以写在一行：`axisYCategories B,A-,S`。横向条形图把字段换成 `axisXCategories`。完整绩效等级从 `D-` 排到 `S+`。
+
 `theme` is `default`, `light`, `academy`, or `dark`. Colors go under `style`, and only as real colors (`#rrggbb`, `rgb()`, or a CSS color name):
 
 ```vis
@@ -39,8 +58,8 @@ style
 
 | Question | type | Data |
 | --- | --- | --- |
-| 时间趋势 | `line` or `area` | `time`, `value`, optional `group`. `stack true` on area |
-| 类目比较 | `column` (vertical) or `bar` (horizontal) | `category`, `value`, optional `group`. `stack true` to stack |
+| 时间趋势 | `line` or `area` | `time`, `value`, optional `group`. `stack true` on area. Ordered grades use `axisYCategories` |
+| 类目比较 | `column` (vertical) or `bar` (horizontal) | `category`, `value`, optional `group`. `stack true` to stack. Ordered grades use `axisYCategories` on `column` and `axisXCategories` on `bar` |
 | 占比 | `pie` | `category`, `value`. `innerRadius 0.6` for a donut |
 | 两个数值的关系 | `scatter` | `x`, `y`, optional `group` |
 | 多维评分 | `radar` | `name`, `value`, optional `group` |
@@ -69,6 +88,8 @@ Prefer `line`, `column`, `bar`, `pie`, `dual-axes`, `waterfall`, or `table` for 
 - Keep field names in the table above. `time` is for line and area. `category` is for column, bar, pie, funnel, waterfall, boxplot, and violin.
 - One row is one observation. Repeat `group` on every row of a multi-series chart.
 - Numbers are bare. Quote a year or code only when it must stay text, for example `"2026-01"`.
+- 等级、档位这类有序分类数据用 `axisYCategories` 声明从低到高的刻度，横向 `bar` 用 `axisXCategories`。`value` 写等级原文，不要换算成数字。刻度可以写成列表，也可以一行用逗号分隔。
+- 等级轴上的 `stack true` 会被忽略。不在刻度表里的值会追加到刻度顶端，并给出 warning。
 - Do not invent a chart type outside the table. There is no `heatmap` in this renderer.
 - Do not emit scripts, URLs, or event handlers inside labels. Labels are text.
 - For a waterfall, a total row sets the running height. A following total without `value` uses the running sum.

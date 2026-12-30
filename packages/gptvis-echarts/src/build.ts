@@ -15,7 +15,8 @@ import {
   treeOf,
   type Row,
 } from './markup.js';
-import { readConfig } from './parser.js';
+import { ordinalCategories, readConfig } from './parser.js';
+import { escapeHtml } from './text.js';
 import { resolveTheme, safeColor, safePalette, type ResolvedThemeTokens, type VisualizationTheme } from './theme.js';
 import { DEFAULT_FONT_FAMILY, DEFAULT_TITLE_FONT_SIZE, topForTitle } from './titleLayout.js';
 
@@ -27,10 +28,12 @@ export interface ViewContext {
 }
 
 export type View =
-  | { kind: 'echarts'; option: Record<string, unknown>; background: string; message: string }
+  | { kind: 'echarts'; option: Record<string, unknown>; background: string; message: string; warnings?: string[] }
   | { kind: 'html'; html: string; background: string; message: string }
   | { kind: 'pending'; html: string; background: string; message: string }
   | { kind: 'error'; html: string; background: string; message: string };
+
+const ordinalWarnings = new WeakMap<object, string[]>();
 
 export function buildView(input: unknown, context: ViewContext = {}): View {
   const config = readConfig(input, { streaming: context.streaming });
@@ -65,7 +68,14 @@ export function buildView(input: unknown, context: ViewContext = {}): View {
 
   const option = optionFor(config, theme, context);
   if (!option) return pending(`${chartLabel(config.type)}还缺可绘制的数据。`, background);
-  return { kind: 'echarts', option, background, message: `${chartLabel(config.type)} · 已渲染` };
+  const warnings = ordinalWarnings.get(option);
+  return {
+    kind: 'echarts',
+    option,
+    background,
+    message: `${chartLabel(config.type)} · 已渲染`,
+    ...(warnings?.length ? { warnings } : {}),
+  };
 }
 
 const MARKUP_TYPES = new Set(['liquid', 'table', 'summary', 'word-cloud', 'venn', 'violin', 'fishbone-diagram']);
@@ -215,12 +225,263 @@ function grouped(rows: Row[], xKey: string, yKey: string, allowGroup = true) {
   return { categories, series, grouped: groups.length > 0 };
 }
 
+function declaredOrdinal(config: Record<string, unknown>, horizontal: boolean): string[] | null {
+  const raw = horizontal ? config.axisXCategories : config.axisYCategories;
+  if (raw == null || raw === '') return null;
+  const labels = uniqueLabels(ordinalCategories(raw));
+  return labels.length ? labels : null;
+}
+
+function uniqueLabels(labels: string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const label of labels) {
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    unique.push(label);
+  }
+  return unique;
+}
+
+function ordinalAxis(theme: ResolvedThemeTokens, name: string | undefined, data: string[]): Record<string, unknown> {
+  const common = axisCommon(theme, name);
+  return {
+    type: 'category',
+    data,
+    ...common,
+    axisLabel: { color: theme.muted, hideOverlap: false, interval: 0 },
+  };
+}
+
+function gradeToken(data: unknown, horizontal: boolean): unknown {
+  if (Array.isArray(data)) return horizontal ? data[0] : data[1] ?? data[0];
+  if (data && typeof data === 'object' && 'value' in data) return gradeToken((data as { value: unknown }).value, horizontal);
+  return data;
+}
+
+function resolveGrade(item: Record<string, unknown>, scale: string[], horizontal: boolean): string {
+  const token = gradeToken(item.data ?? item.value, horizontal);
+  if (typeof token === 'number' && scale[token]) return scale[token];
+  const label = text(token).trim();
+  if (label && (scale.includes(label) || typeof token === 'string')) return label;
+  const value = item.value;
+  const indexed = Array.isArray(value) ? (horizontal ? value[0] : value[1]) : value;
+  if (typeof indexed === 'number' && scale[indexed]) return scale[indexed];
+  return label;
+}
+
+function matchGrade(value: unknown, scale: string[]): string {
+  const label = text(value).trim();
+  if (!label || scale.includes(label)) return label;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return label;
+  const matches = scale.filter((tick) => Number(tick) === value);
+  return matches.length === 1 ? matches[0] : label;
+}
+
+function ordinalTooltip(scale: string[], horizontal: boolean) {
+  return (params: unknown): string => {
+    const items = (Array.isArray(params) ? params : [params]) as Record<string, unknown>[];
+    const header = escapeHtml(text(items[0]?.axisValueLabel ?? items[0]?.axisValue ?? items[0]?.name));
+    const lines = items.flatMap((item) => {
+      const grade = resolveGrade(item, scale, horizontal);
+      if (!grade) return [];
+      const name = text(item.seriesName);
+      const marker = typeof item.marker === 'string' ? item.marker : '';
+      const body = !name || name === '数值' ? escapeHtml(grade) : `${escapeHtml(name)} ${escapeHtml(grade)}`;
+      return [`${marker}${body}`];
+    });
+    return [header, ...lines].filter(Boolean).join('<br/>');
+  };
+}
+
+function ordinalGrouped(rows: Row[], xKey: string, allowGroup: boolean, scale: string[]) {
+  const categories: string[] = [];
+  for (const row of rows) {
+    const category = text(row[xKey]);
+    if (!categories.includes(category)) categories.push(category);
+  }
+  const groups: string[] = [];
+  for (const row of rows) {
+    if (!allowGroup || row.group == null || row.group === '') continue;
+    const group = text(row.group);
+    if (!groups.includes(group)) groups.push(group);
+  }
+  const names = groups.length ? groups : [''];
+  const series = names.map((group) => ({
+    name: group || '数值',
+    data: categories.map((category) => {
+      const found = rows.find((row) => text(row[xKey]) === category && (!allowGroup || text(row.group ?? '') === group));
+      return found ? matchGrade(found.value, scale) : null;
+    }),
+  }));
+  return { categories, series, grouped: groups.length > 0 };
+}
+
+function ordinalColumnRenderer(seriesIndex: number, seriesCount: number, color: string) {
+  return (
+    params: { coordSys?: { y?: number; height?: number } },
+    api: {
+      value: (dim: number) => unknown;
+      coord: (data: unknown[]) => number[];
+      size: (data: unknown[]) => number[];
+    },
+  ) => {
+    const category = api.value(0);
+    const grade = api.value(1);
+    if (category == null || category === '' || grade == null || grade === '') return;
+    const end = api.coord([category, grade]);
+    if (!Number.isFinite(end[0]) || !Number.isFinite(end[1])) return;
+    const band = Math.abs(api.size([1, 0])[0] ?? 0);
+    const gap = 0.2;
+    const width = Math.min(36, (band * 0.7) / Math.max(seriesCount, 1));
+    const total = width * seriesCount + width * gap * Math.max(seriesCount - 1, 0);
+    const x = end[0] - total / 2 + seriesIndex * width * (1 + gap);
+    const bottom = (params.coordSys?.y ?? end[1]) + (params.coordSys?.height ?? 0);
+    return {
+      type: 'rect',
+      shape: { x, y: end[1], width, height: Math.max(0, bottom - end[1]) },
+      style: { fill: color },
+    };
+  };
+}
+
+function ordinalBarRenderer(grades: string[], seriesIndex: number, seriesCount: number, color: string) {
+  return (
+    params: { coordSys?: { x?: number } },
+    api: {
+      value: (dim: number) => unknown;
+      coord: (data: unknown[]) => number[];
+      size: (data: unknown[]) => number[];
+    },
+  ) => {
+    const grade = api.value(0);
+    const category = api.value(1);
+    if (grade == null || grade === '' || category == null || category === '') return;
+    const end = api.coord([grade, category]);
+    if (!Number.isFinite(end[0]) || !Number.isFinite(end[1])) return;
+    const band = Math.abs(api.size([0, 1])[1] ?? 0);
+    const gap = 0.2;
+    const height = Math.min(36, (band * 0.7) / Math.max(seriesCount, 1));
+    const total = height * seriesCount + height * gap * Math.max(seriesCount - 1, 0);
+    const y = end[1] - total / 2 + seriesIndex * height * (1 + gap);
+    const left = params.coordSys?.x ?? end[0];
+    return {
+      type: 'rect',
+      shape: { x: left, y, width: Math.max(0, end[0] - left), height },
+      style: { fill: color },
+    };
+  };
+}
+
+function ordinalCartesian(
+  config: Record<string, unknown>,
+  theme: ResolvedThemeTokens,
+  colors: string[],
+  kind: 'line' | 'area' | 'column' | 'bar',
+  declared: string[],
+): Record<string, unknown> | null {
+  const horizontal = kind === 'bar';
+  const xKey = kind === 'line' || kind === 'area' ? 'time' : 'category';
+  const rows = rowsOf(config.data).filter((row) => row[xKey] != null && text(row.value).trim() !== '');
+  if (!rows.length) return null;
+
+  const scale = [...declared];
+  const seen = new Set(scale);
+  const unknown: string[] = [];
+  for (const row of rows) {
+    const label = matchGrade(row.value, scale);
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    scale.push(label);
+    unknown.push(label);
+  }
+
+  const split = ordinalGrouped(rows, xKey, config.group !== false, scale);
+  const warnings: string[] = [];
+  const field = horizontal ? 'axisXCategories' : 'axisYCategories';
+  if (unknown.length) {
+    warnings.push(`取值${unknown.map((item) => `「${item}」`).join('、')}不在 ${field} 中，已追加到刻度顶端。`);
+  }
+  if (config.stack === true) warnings.push('等级轴上的 stack 没有意义，已忽略堆叠。');
+
+  const lineWidth = num(styleOf(config).lineWidth) ?? 2;
+  const long = split.categories.length > 14;
+  const series = split.series.map((entry, index) => {
+    const color = colors[index % colors.length] ?? theme.palette[0];
+    if (horizontal || kind === 'column') {
+      return {
+        type: 'custom',
+        name: entry.name,
+        data: split.categories.map((category, categoryIndex) => {
+          const grade = entry.data[categoryIndex];
+          if (grade == null) return null;
+          return horizontal ? [grade, category] : [category, grade];
+        }),
+        encode: { x: 0, y: 1 },
+        itemStyle: { color },
+        clip: true,
+        renderItem: horizontal
+          ? ordinalBarRenderer(scale, index, split.series.length, color)
+          : ordinalColumnRenderer(index, split.series.length, color),
+      };
+    }
+    return {
+      type: 'line',
+      name: entry.name,
+      data: entry.data,
+      smooth: false,
+      showSymbol: split.categories.length <= 24,
+      symbolSize: 7,
+      lineStyle: { width: lineWidth },
+      areaStyle: kind === 'area' ? { opacity: 0.18 } : undefined,
+    };
+  });
+
+  const categoryAxis = {
+    type: 'category',
+    data: split.categories,
+    inverse: horizontal,
+    ...axisCommon(theme, text(horizontal ? config.axisYTitle : config.axisXTitle) || undefined),
+  };
+  const valueAxis = ordinalAxis(
+    theme,
+    text(horizontal ? config.axisXTitle : config.axisYTitle) || undefined,
+    scale,
+  );
+  const option: Record<string, unknown> = {
+    ...base(config, theme, colors, split.grouped || series.length > 1),
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { axis: horizontal ? 'y' : 'x' },
+      backgroundColor: theme.tooltipBg,
+      borderWidth: 0,
+      textStyle: { color: theme.tooltipText },
+      formatter: ordinalTooltip(scale, horizontal),
+    },
+    grid: {
+      left: 18,
+      right: 22,
+      top: topForTitle(Boolean(text(config.title)), 78, 52),
+      bottom: long ? 64 : text(config.axisXTitle) ? 42 : 28,
+      containLabel: true,
+    },
+    xAxis: horizontal ? valueAxis : categoryAxis,
+    yAxis: horizontal ? categoryAxis : valueAxis,
+    dataZoom: long ? [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 8 }] : undefined,
+    series,
+  };
+  if (warnings.length) ordinalWarnings.set(option, warnings);
+  return option;
+}
+
 function cartesian(
   config: Record<string, unknown>,
   theme: ResolvedThemeTokens,
   colors: string[],
   kind: 'line' | 'area' | 'column' | 'bar',
 ): Record<string, unknown> | null {
+  const declared = declaredOrdinal(config, kind === 'bar');
+  if (declared) return ordinalCartesian(config, theme, colors, kind, declared);
   const xKey = kind === 'line' || kind === 'area' ? 'time' : 'category';
   const rows = rowsOf(config.data).filter((row) => row[xKey] != null && num(row.value) != null);
   if (!rows.length) return null;

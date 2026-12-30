@@ -6,10 +6,10 @@ export interface ChartSpec {
 }
 
 export const CHARTS: ChartSpec[] = [
-  { type: 'line', label: '折线图', group: '统计', note: '时间趋势，可用 group 分系列' },
-  { type: 'area', label: '面积图', group: '统计', note: '趋势面积，支持 stack' },
-  { type: 'column', label: '柱状图', group: '统计', note: '纵向比较，支持分组和堆叠' },
-  { type: 'bar', label: '条形图', group: '统计', note: '横向比较，第一项在上方' },
+  { type: 'line', label: '折线图', group: '统计', note: '时间趋势，可用 group 分系列；有序等级用 axisYCategories' },
+  { type: 'area', label: '面积图', group: '统计', note: '趋势面积，支持 stack；有序等级用 axisYCategories' },
+  { type: 'column', label: '柱状图', group: '统计', note: '纵向比较，支持分组和堆叠；有序等级用 axisYCategories' },
+  { type: 'bar', label: '条形图', group: '统计', note: '横向比较，第一项在上方；有序等级用 axisXCategories' },
   { type: 'pie', label: '饼图', group: '统计', note: '占比，innerRadius 画成环形' },
   { type: 'scatter', label: '散点图', group: '统计', note: '两个数值字段的相关关系' },
   { type: 'radar', label: '雷达图', group: '统计', note: 'name / value，可用 group 对比' },

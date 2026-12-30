@@ -147,6 +147,9 @@ export function App() {
           <div className="stage-meta">
             <span className={status ? `dot ${status.state}` : 'dot'} />
             <p>{status?.message ?? '等待渲染'}</p>
+            {status?.warnings?.map((warning) => (
+              <p key={warning}>{warning}</p>
+            ))}
           </div>
           <div className="stage">
             <GPTVisChart content={source} theme={theme} streaming={streaming} onStatus={setStatus} />

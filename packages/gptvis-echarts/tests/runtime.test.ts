@@ -178,6 +178,33 @@ beforeEach(() => {
   (globalThis as Record<string, unknown>).ResizeObserver = FakeResizeObserver;
 });
 
+describe('runtime status', () => {
+  it('keeps ready and attaches warnings for an unknown grade', () => {
+    const statuses: { state: string; message: string; warnings?: string[] }[] = [];
+    const container = new FakeElement();
+    const vis = new GPTVis({
+      container: container as unknown as HTMLElement,
+      onStatus: (status) => statuses.push(status),
+    });
+    vis.render({
+      type: 'line',
+      axisYCategories: ['未达预期', '符合预期', '超越预期'],
+      data: [
+        { time: '2020年中', value: '符合预期' },
+        { time: '2021年中', value: '达标' },
+      ],
+    });
+    const last = statuses.at(-1);
+    expect(last?.state).toBe('ready');
+    expect(last?.warnings?.some((warning) => warning.includes('达标'))).toBe(true);
+
+    statuses.length = 0;
+    vis.render(columnSyntax);
+    expect(statuses.at(-1)).toEqual({ state: 'ready', message: '柱状图 · 已渲染' });
+    vis.destroy();
+  });
+});
+
 describe('runtime relayout', () => {
   it('only resizes a column chart on container size changes', () => {
     const { vis, root } = setup();
